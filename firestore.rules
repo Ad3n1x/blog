@@ -1,0 +1,106 @@
+rules_version = '2';
+
+// FIELDNOTES — recommended Firestore rules (template, v2).
+//
+// Deploy deliberately, not blindly:
+//   1. Test every scenario below in the Firebase Console Rules Simulator
+//      (or the emulator) before publishing.
+//   2. Backfill legacy posts with `authorUid` if you want owner-only
+//      edit/delete to apply to them (older posts have no authorUid).
+//   3. `firebase deploy --only firestore:rules` (see firebase.json),
+//      or paste into Console → Firestore → Rules → Publish.
+//
+// Why `allow list: if true` on posts: the home page currently reads the
+// collection unconstrained and filters drafts on the client (legacy docs
+// may miss the published flags — see assets/js/firebase.js). Drafts are
+// therefore still readable by anyone who calls the API directly. Tighten
+// this to `isPublished(resource.data)` once legacy data is backfilled
+// and the home query includes a matching `where` clause.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isPublished(data) {
+      return ('published' in data)
+        ? data.published == true
+        : (!('isPublish' in data) || data.isPublish == true);
+    }
+
+    function isValidNewPost() {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+          'title', 'content', 'author', 'category', 'image',
+          'likes', 'published', 'isPublish', 'authorUid',
+          'createdAt', 'updatedAt'
+        ])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 140
+        && d.content is string && d.content.size() >= 1 && d.content.size() <= 40000
+        && d.author is string && d.author.size() >= 1 && d.author.size() <= 80
+        && d.category is string
+        && d.category in ['Technology', 'Life', 'Ideas', 'Education', 'Culture', 'General']
+        && d.image is string && d.image.size() <= 2048
+        && d.likes == 0
+        && d.published is bool && d.isPublish == d.published
+        && d.authorUid == request.auth.uid;
+    }
+
+    match /blogfulldescription/{postId} {
+      // Anyone may read a single published story.
+      allow get: if isPublished(resource.data);
+
+      // Home-page listing (see warning at the top of this file).
+      allow list: if true;
+
+      // Only signed-in authors, with a well-formed document owned by them.
+      // There is deliberately no way to write a `password` (or any other
+      // extra) field through this rule — unknown keys fail hasOnly().
+      allow create: if request.auth != null && isValidNewPost();
+
+      // Two legitimate updates:
+      //  (a) a like — anyone, but ONLY the likes field, by exactly ±1;
+      //  (b) the author editing their own post — ownership unchanged.
+      allow update: if (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes'])
+          && (request.resource.data.likes == resource.data.likes + 1
+              || request.resource.data.likes == resource.data.likes - 1)
+        ) || (
+          request.auth != null
+          && request.auth.uid == resource.data.authorUid
+          && request.resource.data.authorUid == resource.data.authorUid
+        );
+
+      allow delete: if request.auth != null
+        && request.auth.uid == resource.data.authorUid;
+    }
+
+    match /users/{uid} {
+      // A profile is private to its owner. No listing, ever.
+      allow list: if false;
+      allow get: if request.auth != null && request.auth.uid == uid;
+
+      // Exactly { fullname, email, createdAt, updatedAt } — this makes it
+      // impossible to store a password (or address, or anything else)
+      // in a profile document created through these rules.
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly([
+             'fullname', 'email', 'createdAt', 'updatedAt'
+           ])
+        && request.resource.data.fullname is string
+        && request.resource.data.fullname.size() >= 1
+        && request.resource.data.fullname.size() <= 80
+        && request.resource.data.email is string;
+
+      allow update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['fullname', 'email', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // Everything else is denied by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
