@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <!-- Story pages (?id=…) are rendered client-side from Firestore and
+       cannot be enumerated here without a build step. See README → Roadmap. -->
+  <url>
+    <loc>https://blog-38w7.vercel.app/</loc>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>

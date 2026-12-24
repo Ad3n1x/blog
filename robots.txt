@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /auth.html
+Disallow: /create.html
+Disallow: /addblog.html
+Disallow: /singleblog.html
+
+Sitemap: https://blog-38w7.vercel.app/sitemap.xml
